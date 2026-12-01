@@ -72,6 +72,11 @@ button.link {
   color: var(--accent);
   padding: 2px 4px;
 }
+.hint button.link {
+  font-size: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
 button.link.danger {
   color: var(--error);
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { GROUP_TYPE_LABEL } from './shared/areas'
 import type { AppData, Group, GroupType, NewStudent } from './shared/types'
 import { compareStudents } from './format'
-import { pickFile, readRoster } from './platform/files'
+import { downloadRosterTemplate, pickFile, readRoster, ROSTER_TEMPLATE_FILENAME } from './platform/files'
 
 interface Props {
   data: AppData
@@ -141,6 +141,15 @@ function EditGroup(p: Props & { group: Group }) {
     p.notify(`${res.students.length}명 중 ${added}명을 추가했습니다.`)
   }
 
+  const downloadTemplate = async () => {
+    try {
+      await downloadRosterTemplate()
+      p.notify(`'${ROSTER_TEMPLATE_FILENAME}'을 내려받았습니다. 예시 학생을 지우고 실제 명단을 입력한 뒤 가져오세요.`)
+    } catch (err) {
+      p.notify(`예시 파일을 만들지 못했습니다: ${(err as Error).message}`)
+    }
+  }
+
   const remove = (id: string) =>
     p.update((d) => ({
       ...d,
@@ -170,7 +179,12 @@ function EditGroup(p: Props & { group: Group }) {
         <button className="primary" onClick={importFile}>
           엑셀/CSV에서 명단 가져오기
         </button>
-        <span className="hint">첫 줄에 '학년, 반, 번호, 이름' (또는 '학번, 이름') 제목이 있어야 합니다.</span>
+        <span className="hint">
+          첫 줄에 '학년, 반, 번호, 이름' (또는 '학번, 이름') 제목이 있어야 합니다.{' '}
+          <button className="link" onClick={downloadTemplate}>
+            예시 엑셀 파일 받기
+          </button>
+        </span>
       </div>
 
       <div className="add-row">

@@ -4,7 +4,19 @@ import { checkText, DEFAULT_RULES } from '../src/shared/rules'
 import { buildPrompt, pseudonymize, stripAlias } from '../src/shared/prompt'
 import { parseCsv, parseRoster } from '../src/shared/roster'
 import { createDefaultData } from '../src/shared/defaults'
-import { decodeText, parseBackup, serializeBackup } from '../src/platform/files'
+import { buildRosterTemplate, decodeText, parseBackup, parseXlsxRoster, serializeBackup } from '../src/platform/files'
+
+describe('roster template', () => {
+  it('예시 엑셀 파일을 그대로 가져오면 예시 학생 3명이 읽힌다', async () => {
+    const res = await parseXlsxRoster(await buildRosterTemplate())
+    expect(res.error).toBeUndefined()
+    expect(res.students).toEqual([
+      { grade: 2, classNo: 3, number: 1, name: '홍길동' },
+      { grade: 2, classNo: 3, number: 2, name: '김철수' },
+      { grade: 2, classNo: 3, number: 3, name: '이영희' }
+    ])
+  }, 30_000) // 엑셀 라이브러리 첫 로딩이 느릴 수 있음
+})
 
 describe('backup', () => {
   it('백업 파일을 저장했다가 그대로 복원한다', () => {
