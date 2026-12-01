@@ -9,6 +9,34 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; worker-src 'self' blob:"
     />
     <title>생기부 작성 도우미</title>
+    <script>
+      // 새 버전 배포 직후, 브라우저에 남아 있던 예전 첫 페이지가 이미 지워진 프로그램 파일을
+      // 찾다가 빈 화면이 되는 경우 → 최신 버전으로 한 번만 자동 새로고침한다.
+      ;(function () {
+        var KEY = 'saenggibu-reload-at'
+        function reloadOnce() {
+          try {
+            var last = Number(sessionStorage.getItem(KEY) || 0)
+            if (Date.now() - last < 30000) return // 30초 안에 또 실패하면 반복하지 않음
+            sessionStorage.setItem(KEY, String(Date.now()))
+          } catch (e) {
+            return
+          }
+          var url = new URL(location.href)
+          url.searchParams.set('v', Date.now().toString(36)) // 저장된 첫 페이지 대신 새로 받기
+          location.replace(url.toString())
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target
+            var src = t && (t.src || t.href)
+            if (src && /\/assets\//.test(src)) reloadOnce()
+          },
+          true
+        )
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

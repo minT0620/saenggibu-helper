@@ -27,7 +27,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
 
 /** 엑셀 라이브러리는 무거우므로 필요할 때만 불러온다 */
 async function loadExcel() {
-  const mod = await import('exceljs')
+  let mod: unknown
+  try {
+    mod = await import('exceljs')
+  } catch {
+    // 사용 중에 새 버전이 배포되면 예전 엑셀 기능 파일이 사라져 불러오지 못한다
+    throw new Error('프로그램이 새 버전으로 업데이트되었습니다. 페이지를 새로고침(F5)한 뒤 다시 시도해 주세요.')
+  }
   return ((mod as unknown as { default?: typeof import('exceljs') }).default ?? mod) as typeof import('exceljs')
 }
 
