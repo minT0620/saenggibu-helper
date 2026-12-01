@@ -1,5 +1,6 @@
 import { normalizeData } from '../shared/defaults'
 import { parseCsv, parseRoster, type RosterResult } from '../shared/roster'
+import { readXlsxRows } from '../shared/xlsxReader'
 import type { AppData } from '../shared/types'
 
 /** 파일 선택 창을 띄운다. 취소하면 null */
@@ -37,19 +38,6 @@ async function loadExcel() {
   return ((mod as unknown as { default?: typeof import('exceljs') }).default ?? mod) as typeof import('exceljs')
 }
 
-function cellText(v: unknown): string {
-  if (v == null) return ''
-  if (v instanceof Date) return v.toISOString()
-  if (typeof v === 'object') {
-    const o = v as Record<string, unknown>
-    if (Array.isArray(o.richText)) return (o.richText as { text: string }[]).map((t) => t.text).join('')
-    if ('result' in o) return String(o.result ?? '')
-    if ('text' in o) return String(o.text)
-    return ''
-  }
-  return String(v)
-}
-
 export function decodeText(buf: ArrayBuffer): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buf)
@@ -66,7 +54,11 @@ export async function readRoster(file: File): Promise<RosterResult> {
       return parseRoster(parseCsv(decodeText(await file.arrayBuffer())))
     }
     if (!name.endsWith('.xlsx')) {
-      return { students: [], error: '.xlsx 또는 .csv 파일만 가져올 수 있습니다. (.xls는 엑셀에서 .xlsx로 다시 저장해 주세요)' }
+      return {
+        students: [],
+        error:
+          '.xlsx 또는 .csv 파일만 가져올 수 있습니다. (.xls·.cell 파일은 엑셀/한셀에서 [다른 이름으로 저장] → "Excel 통합 문서(.xlsx)"로 저장해 주세요)'
+      }
     }
     return await parseXlsxRoster(await file.arrayBuffer())
   } catch (err) {
@@ -74,18 +66,12 @@ export async function readRoster(file: File): Promise<RosterResult> {
   }
 }
 
-/** .xlsx의 첫 번째 시트를 명단으로 읽는다 */
+/**
+ * .xlsx의 첫 번째 시트를 명단으로 읽는다.
+ * exceljs는 한셀이 저장한 파일을 읽지 못하므로 자체 리더(readXlsxRows)를 쓴다.
+ */
 export async function parseXlsxRoster(buf: ArrayBuffer): Promise<RosterResult> {
-  const ExcelJS = await loadExcel()
-  const wb = new ExcelJS.Workbook()
-  await wb.xlsx.load(buf)
-  const ws = wb.worksheets[0]
-  if (!ws) return { students: [], error: '시트가 없습니다.' }
-  const rows: string[][] = []
-  ws.eachRow({ includeEmpty: false }, (row) => {
-    rows.push((row.values as unknown[]).slice(1).map(cellText))
-  })
-  return parseRoster(rows)
+  return parseRoster(readXlsxRows(buf))
 }
 
 export const ROSTER_TEMPLATE_FILENAME = '학생명단_예시.xlsx'

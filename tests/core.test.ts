@@ -5,6 +5,41 @@ import { buildPrompt, pseudonymize, stripAlias } from '../src/shared/prompt'
 import { parseCsv, parseRoster } from '../src/shared/roster'
 import { createDefaultData } from '../src/shared/defaults'
 import { buildRosterTemplate, decodeText, parseBackup, parseXlsxRoster, serializeBackup } from '../src/platform/files'
+import { readXlsxRows } from '../src/shared/xlsxReader'
+import { strToU8, zipSync } from 'fflate'
+
+/** 한셀처럼 모든 태그에 네임스페이스 접두어(x:)를 붙인 .xlsx를 만든다 */
+function hancellStyleXlsx(): Uint8Array {
+  const ns = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+  const files: Record<string, string> = {
+    'docProps/app.xml':
+      '<?xml version="1.0"?><ep:Properties xmlns:ep="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><ep:Application>Cell</ep:Application></ep:Properties>',
+    'xl/workbook.xml': `<?xml version="1.0"?><x:workbook ${ns}><x:sheets><x:sheet name="명단" sheetId="1" r:id="rId9"/></x:sheets></x:workbook>`,
+    'xl/_rels/workbook.xml.rels':
+      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="worksheet" Target="worksheets/sheetA.xml"/></Relationships>',
+    'xl/sharedStrings.xml': `<?xml version="1.0"?><x:sst ${ns}><x:si><x:t>학년</x:t></x:si><x:si><x:t>반</x:t></x:si><x:si><x:t>번호</x:t></x:si><x:si><x:r><x:t>이</x:t></x:r><x:r><x:t>름</x:t></x:r></x:si><x:si><x:t>김&amp;박</x:t></x:si></x:sst>`,
+    'xl/worksheets/sheetA.xml': `<?xml version="1.0"?><x:worksheet ${ns}><x:sheetData>
+      <x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1" t="s"><x:v>1</x:v></x:c><x:c r="C1" t="s"><x:v>2</x:v></x:c><x:c r="D1" t="s"><x:v>3</x:v></x:c></x:row>
+      <x:row r="2"><x:c r="A2"><x:v>1</x:v></x:c><x:c r="B2"><x:v>2</x:v></x:c><x:c r="C2"><x:v>7</x:v></x:c><x:c r="D2" t="s"><x:v>4</x:v></x:c></x:row>
+      <x:row r="3"><x:c r="A3"><x:v>1</x:v></x:c><x:c r="C3"><x:v>8</x:v></x:c><x:c r="D3" t="inlineStr"><x:is><x:t>최라마</x:t></x:is></x:c></x:row>
+      <x:row r="4"/>
+    </x:sheetData></x:worksheet>`
+  }
+  return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])))
+}
+
+describe('xlsx reader', () => {
+  it('한셀이 저장한 형식(태그 접두어, 서식 있는 글자, 빈 칸)도 읽는다', () => {
+    expect(readXlsxRows(hancellStyleXlsx())).toEqual([
+      ['학년', '반', '번호', '이름'],
+      ['1', '2', '7', '김&박'],
+      ['1', '', '8', '최라마']
+    ])
+  })
+  it('엑셀 파일이 아니면 알기 쉬운 오류', () => {
+    expect(() => readXlsxRows(strToU8('그냥 글자'))).toThrow('엑셀(.xlsx) 파일이 아니거나')
+  })
+})
 
 describe('roster template', () => {
   it('예시 엑셀 파일을 그대로 가져오면 예시 학생 3명이 읽힌다', async () => {
