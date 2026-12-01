@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import { cleanForNeis, countBytes, countChars } from '../src/shared/bytes'
+import { checkText, DEFAULT_RULES } from '../src/shared/rules'
+import { buildPrompt, pseudonymize, stripAlias } from '../src/shared/prompt'
+import { parseCsv, parseRoster } from '../src/shared/roster'
+import { createDefaultData } from '../src/shared/defaults'
+import { decodeText, parseBackup, serializeBackup } from '../src/platform/files'
+
+describe('backup', () => {
+  it('백업 파일을 저장했다가 그대로 복원한다', () => {
+    const d = createDefaultData()
+    d.groups.push({ id: 'g1', type: 'homeroom', name: '2학년 3반', studentIds: ['s1'] })
+    d.students.s1 = { id: 's1', grade: 2, classNo: 3, number: 1, name: '김가나' }
+    d.records['g1|career|s1'] = { content: '진로 탐색함.', memo: '', status: 'draft', updatedAt: '' }
+    expect(parseBackup(serializeBackup(d))).toEqual(d)
+  })
+  it('다른 JSON 파일은 거부한다', () => {
+    expect(() => parseBackup('{"a":1}')).toThrow('백업 파일이 아닙니다')
+    expect(() => parseBackup('not json')).toThrow()
+  })
+  it('EUC-KR CSV도 읽는다', () => {
+    // '이름' in EUC-KR
+    expect(decodeText(new Uint8Array([0xc0, 0xcc, 0xb8, 0xa7]).buffer)).toBe('이름')
+  })
+})
+
+describe('countBytes', () => {
+  it('한글 3byte, 영문·숫자·공백 1byte', () => {
+    expect(countBytes('가')).toBe(3)
+    expect(countBytes('a1 ')).toBe(3)
+    expect(countBytes('탐구 활동 AI')).toBe(3 * 4 + 2 + 2)
+  })
+  it('줄바꿈은 2byte (CRLF도 2byte)', () => {
+    expect(countBytes('\n')).toBe(2)
+    expect(countBytes('가\r\n나')).toBe(8)
+  })
+  it('글자 수는 줄바꿈을 1자로 센다', () => {
+    expect(countChars('가\r\n나')).toBe(3)
+  })
+  it('500자 한글 = 1500byte', () => {
+    expect(countBytes('가'.repeat(500))).toBe(1500)
+  })
+})
+
+describe('cleanForNeis', () => {
+  it('앞뒤·연속 공백을 정리한다', () => {
+    expect(cleanForNeis('  탐구  활동함.  \r\n\r\n\r\n다음 줄 ')).toBe('탐구 활동함.\n\n다음 줄')
+  })
+})
+
+describe('checkText', () => {
+  const ids = (text: string) => checkText(text, DEFAULT_RULES).map((i) => i.ruleId)
+
+  it('대학명·어학시험·교외대회를 잡는다', () => {
+    expect(ids('한국대학교 교수의 강연을 듣고')).toContain('univ')
+    expect(ids('TOEIC 900점을 받음')).toContain('lang-test')
+    expect(ids('전국 대회에 참가함')).toContain('award-out')
+  })
+  it('평범한 문장은 통과', () => {
+    expect(ids('모둠 토론에서 근거를 들어 반론을 제시하는 등 논리적 사고력이 돋보임.')).toEqual([])
+  })
+  it('문체(~다.) 경고와 가명 잔존 오류', () => {
+    expect(ids('열심히 참여했다.')).toContain('style')
+    expect(ids('학생A는 성실함.')).toContain('alias')
+  })
+  it('위치 정보를 정확히 돌려준다', () => {
+    const [issue] = checkText('저는 토익 공부', DEFAULT_RULES)
+    expect(issue.text).toBe('토익')
+    expect(issue.start).toBe(3)
+  })
+  it('잘못된 정규식 규칙은 무시한다', () => {
+    const bad = [{ id: 'x', kind: 'regex' as const, pattern: '(', severity: 'error' as const, reason: '', enabled: true }]
+    expect(checkText('아무거나', bad)).toEqual([])
+  })
+})
+
+describe('prompt', () => {
+  it('이름(성+이름, 이름만)을 가명으로 바꾼다', () => {
+    expect(pseudonymize('홍길동이 발표함. 길동은 성실함.', '홍길동')).toBe('학생A이 발표함. 학생A은 성실함.')
+  })
+  it('요청문에 실명이 들어가지 않는다', () => {
+    const p = buildPrompt({
+      purpose: 'draft',
+      areaLabel: '진로활동',
+      maxChars: 700,
+      maxBytes: 2100,
+      memo: '김민수가 진로 탐색 보고서를 작성함',
+      current: '',
+      studentName: '김민수'
+    })
+    expect(p).not.toContain('김민수')
+    expect(p).not.toContain('민수')
+    expect(p).toContain('학생A')
+    expect(p).toContain('700자')
+  })
+  it('결과에서 가명 주어를 제거한다', () => {
+    expect(stripAlias('학생A는 성실하게 참여함.')).toEqual({ text: '성실하게 참여함.', removed: 1 })
+  })
+})
+
+describe('roster', () => {
+  it('제목 행을 찾아 학생 목록을 만든다', () => {
+    const rows = [['2026 명단'], ['학년', '반', '번호', '이름'], ['2', '3', '1', '김가나'], ['2', '3', '2', '이다라'], ['', '', '', '']]
+    const res = parseRoster(rows)
+    expect(res.error).toBeUndefined()
+    expect(res.students).toEqual([
+      { grade: 2, classNo: 3, number: 1, name: '김가나' },
+      { grade: 2, classNo: 3, number: 2, name: '이다라' }
+    ])
+  })
+  it('학번(5자리)으로 학년·반·번호를 채운다', () => {
+    const res = parseRoster([['학번', '성명'], ['20315', '박마바']])
+    expect(res.students[0]).toEqual({ grade: 2, classNo: 3, number: 15, name: '박마바' })
+  })
+  it('제목 행이 없으면 오류', () => {
+    expect(parseRoster([['1', '김가나']]).error).toBeDefined()
+  })
+  it('CSV 따옴표·줄바꿈 처리', () => {
+    expect(parseCsv('﻿번호,이름\r\n1,"김, 가나"\n2,"이""다"""')).toEqual([
+      ['번호', '이름'],
+      ['1', '김, 가나'],
+      ['2', '이"다"']
+    ])
+  })
+})
